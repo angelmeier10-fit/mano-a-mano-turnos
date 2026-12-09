@@ -269,7 +269,7 @@ export function appointmentAddress(appt, businessInfo) {
 }
 // Datos del turno que se copian a phoneIndex/bookings: el público no puede leer turnos y los
 // necesita para cancelar/reprogramar. Lo usan firestoreApi y el script de migración.
-export const PUBLIC_APPT_FIELDS = ["giftCardCode", "comboId", "paidByGiftCard", "paidByCombo", "price", "discount", "referredByName", "referralDiscount", "source"];
+export const PUBLIC_APPT_FIELDS = ["giftCardCode", "comboId", "paidByGiftCard", "paidByCombo", "price", "discount", "referredByName", "referralDiscount", "source", "depositPaid", "depositAmount"];
 export function publicApptFields(appt) {
   return Object.fromEntries(PUBLIC_APPT_FIELDS.filter(k => appt[k] != null).map(k => [k, appt[k]]));
 }

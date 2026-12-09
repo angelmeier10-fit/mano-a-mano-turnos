@@ -65,3 +65,8 @@ test("agrupa cancelaciones y faltas por cliente, más repetidos arriba", () => {
   const r = cancellationsAndNoShows(history, appts);
   assert.deepEqual(r.map(x => [x.clientName, x.cancellations.length, x.noShows.length]), [["Ana", 1, 1], ["Beto", 1, 0]]);
 });
+
+test("la seña viaja en la copia pública del turno (para no perderla al reprogramar)", async () => {
+  const { publicApptFields } = await import("../shared/helpers.js");
+  assert.deepEqual(publicApptFields({ depositPaid: true, depositAmount: 20000, clientName: "Ana" }), { depositPaid: true, depositAmount: 20000 });
+});

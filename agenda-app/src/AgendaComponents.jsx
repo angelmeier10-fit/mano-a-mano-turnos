@@ -10,7 +10,7 @@ import {
 import styles from "../../shared/styles";
 import { MonthView, MiniCalendar } from "./CalendarViews";
 import { ANAMNESIS_FIELDS, ClientQuickViewModal, CONTACT_NOT_MARKED_MSG } from "./ClientesServiciosViews";
-import { markBookingRefCancelled, markBookingRefConfirmed, deleteBookingRef, updateBookingRef, updateAppointmentWithSlotSwap, releaseAppointmentFranjas, addAppointmentHistory, redeemComboSession, restoreComboSession, restoreGiftCard, setAvailabilitySlotLastMinute, setReferralCredit, updateAppointment, removeFreeRange, restoreFreeRange } from "../../shared/firestoreApi";
+import { markBookingRefCancelled, markBookingRefConfirmed, deleteBookingRef, updateBookingRef, updateAppointmentWithSlotSwap, releaseAppointmentFranjas, addAppointmentHistory, redeemComboSession, restoreComboSession, restoreGiftCard, setAvailabilitySlotLastMinute, setReferralCredit, updateAppointment, removeFreeRange, restoreFreeRange, updateBookingDeposit } from "../../shared/firestoreApi";
 
 export function AgendaView({
   services, appointments, availability, clients, businessInfo, locations = [], combos = [], giftCards = [],
@@ -1219,7 +1219,9 @@ function DepositSection({ appt, businessInfo, serviceName }) {
     setSaving(true);
     setError("");
     try {
-      await updateAppointment(appt.id, { depositPaid: nextPaid, depositAmount: Math.max(0, Number(amount) || 0) });
+      const fields = { depositPaid: nextPaid, depositAmount: Math.max(0, Number(amount) || 0) };
+      await updateAppointment(appt.id, fields);
+      updateBookingDeposit(appt.clientPhone, appt.id, fields);
       setPaid(nextPaid);
     } catch (e) {
       console.error("[seña] No se pudo guardar:", e);

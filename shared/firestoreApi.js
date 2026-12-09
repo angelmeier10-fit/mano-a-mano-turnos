@@ -305,6 +305,17 @@ export async function updateBookingRef(clientPhone, apptId, { dateKey, start, en
     console.error("[phoneIndex/bookings] No se pudo actualizar la referencia:", e, { phoneDigits, apptId });
   }
 }
+// La seña se copia a la reserva pública para que no se pierda si el cliente reprograma.
+// updateDoc (no setDoc) para no crear reservas fantasma en turnos cargados desde la agenda.
+export async function updateBookingDeposit(clientPhone, apptId, fields) {
+  const phoneDigits = normalizePhone(clientPhone);
+  if (!phoneDigits || !apptId) return;
+  try {
+    await updateDoc(bdoc("phoneIndex", phoneDigits, "bookings", apptId), fields);
+  } catch (e) {
+    if (e?.code !== "not-found") console.error("[phoneIndex/bookings] No se pudo copiar la seña:", e, { phoneDigits, apptId });
+  }
+}
 // Crea muchas franjas de una sola vez (ej: "todos los lunes de 10 a 14, por 8 semanas")
 // Firestore permite hasta 500 escrituras por batch; si hay más, las dividimos.
 // Descarta duplicados: no inserta cupos que ya existan con el mismo dateKey+start+end.
@@ -587,7 +598,7 @@ export async function rescheduleAppointmentPublic({ oldApptId, oldCancelToken, o
   // El turno nuevo mantiene precio y descuentos del original. Si cambió el servicio,
   // el precio y el descuento VIP (que es por servicio) no aplican, pero el de referido sí.
   const carriedFields = {};
-  for (const key of ["referredByName", "referralDiscount", "source", "giftCardCode", "paidByGiftCard", "comboId", "paidByCombo"]) {
+  for (const key of ["referredByName", "referralDiscount", "source", "giftCardCode", "paidByGiftCard", "comboId", "paidByCombo", "depositPaid", "depositAmount"]) {
     if (oldAppt[key] !== undefined) carriedFields[key] = oldAppt[key];
   }
   if (oldAppt.serviceId === newAppt.serviceId) {
