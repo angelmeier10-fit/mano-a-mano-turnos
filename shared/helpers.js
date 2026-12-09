@@ -467,6 +467,11 @@ export function needsDeposit(appt) {
   return depositApplies(appt) && appt?.status === "pendiente" && !appt?.depositPaid;
 }
 
+// Un turno pendiente sin seña sigue pendiente al reprogramarse; el resto queda confirmado.
+export function rescheduledStatus(oldAppt) {
+  return needsDeposit(oldAppt) ? "pendiente" : "confirmado";
+}
+
 export function defaultDepositAmount(appt) {
   return Math.round(Math.max(0, (appt?.price || 0) - (appt?.discount || 0)) / 2);
 }

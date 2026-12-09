@@ -26,7 +26,7 @@ import {
   arrayRemove,
 } from "firebase/firestore";
 import { firebaseConfig } from "./firebaseConfig";
-import { timeToMinutes, minutesToTime, publicApptFields, apptSlotIds, slotsCoveringRange, fitsInFranja, busyEntry, releaseFranja, freeRanges, cutFreeRange } from "./helpers";
+import { timeToMinutes, minutesToTime, publicApptFields, rescheduledStatus, apptSlotIds, slotsCoveringRange, fitsInFranja, busyEntry, releaseFranja, freeRanges, cutFreeRange } from "./helpers";
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 export const db = getFirestore(app);
@@ -612,7 +612,8 @@ export async function rescheduleAppointmentPublic({ oldApptId, oldCancelToken, o
     ...newAppt,
     cancelToken: newCancelToken,
     cancelProof: null,
-    status: "confirmado",
+    status: rescheduledStatus(oldAppt),
+    rescheduledFrom: oldApptId,
     createdAt: Date.now(),
   };
   const service = await apptService(newAppt);
@@ -667,7 +668,7 @@ export async function rescheduleAppointmentPublic({ oldApptId, oldCancelToken, o
         ...(newAppt.extraAvailabilityIds ? { extraAvailabilityIds: newAppt.extraAvailabilityIds } : {}),
         clientName: newAppt.clientName || "",
         clientId: newAppt.clientId || null,
-        status: "confirmado",
+        status: newApptData.status,
         requiresCancelToken: true,
         cancelToken: newCancelToken,
         ...bookingLocationFields(newAppt),
@@ -705,7 +706,8 @@ export function listenIncomingPendingAppointments(sessionStart, onNew) {
     snap.docChanges().forEach(change => {
       if (change.type === "added") {
         const a = { id: change.doc.id, ...change.doc.data() };
-        if (a.status === "pendiente" && a.createdAt > sessionStart) onNew(a);
+        // Las reprogramaciones ya avisan desde el historial ("Reprogramó: …").
+        if (a.status === "pendiente" && a.createdAt > sessionStart && !a.rescheduledFrom) onNew(a);
       }
     });
   }, (err) => console.error("[listenIncomingPendingAppointments] snapshot error:", err));

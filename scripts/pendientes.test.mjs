@@ -70,3 +70,12 @@ test("la seña viaja en la copia pública del turno (para no perderla al reprogr
   const { publicApptFields } = await import("../shared/helpers.js");
   assert.deepEqual(publicApptFields({ depositPaid: true, depositAmount: 20000, clientName: "Ana" }), { depositPaid: true, depositAmount: 20000 });
 });
+
+test("al reprogramar, sigue pendiente si no pagó seña", async () => {
+  const { rescheduledStatus } = await import("../shared/helpers.js");
+  assert.equal(rescheduledStatus({ status: "pendiente" }), "pendiente");
+  assert.equal(rescheduledStatus({ status: "pendiente", depositPaid: true }), "confirmado");
+  assert.equal(rescheduledStatus({ status: "pendiente", giftCardCode: "X" }), "confirmado");
+  assert.equal(rescheduledStatus({ status: "confirmado" }), "confirmado");
+  assert.equal(rescheduledStatus({}), "confirmado");
+});
