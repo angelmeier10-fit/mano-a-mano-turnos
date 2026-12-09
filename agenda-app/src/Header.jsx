@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Calendar, Users, Settings, Sliders, LogOut, Gift, Bell, Package, CreditCard } from "lucide-react";
 import styles from "../../shared/styles";
-import { formatDateShort } from "../../shared/helpers";
+import { formatDateShort, isGiftCardAppt, needsDeposit, formatBookedAt } from "../../shared/helpers";
 
 const SEEN_KEY = "notif_seen_ids";
 
@@ -109,7 +109,12 @@ export default function Header({ businessName = "", view, setView, onLogout, pen
                         </span>
                         <span style={{ fontSize: 12 }}>
                           {formatDateShort(appt.dateKey)} · {appt.start} hs
+                          {isGiftCardAppt(appt) && <strong style={{ color: "#9CC08A" }}> · Gift card</strong>}
+                          {needsDeposit(appt) && <span> · Sin seña</span>}
                         </span>
+                        {appt.createdAt && (
+                          <span style={{ fontSize: 11, opacity: 0.8 }}>Reservó el {formatBookedAt(appt.createdAt)}</span>
+                        )}
                       </button>
                     );
                   })

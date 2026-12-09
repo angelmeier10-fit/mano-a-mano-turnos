@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { ChevronLeft, Trash2, User, FileText, Star, MessageCircle, Plus, Check, Pencil, UserPlus, ChevronDown, ChevronUp, X } from "lucide-react";
-import { formatPrice, getAppointmentPrice, STATUS, formatPhoneForWhatsapp, formatDateLong, clientHistory, clientStats, isHttpsUrl, groupServicesByCategory } from "../../shared/helpers";
-import { getAppointmentHistory, subscribeClientSessions, addClientSession, updateClientSession, deleteClientSession, createCombo, deleteCombo, activateCombo, updateCombo } from "../../shared/firestoreApi";
+import { formatPrice, getAppointmentPrice, STATUS, formatPhoneForWhatsapp, formatDateLong, formatDateShort, clientHistory, clientStats, isHttpsUrl, groupServicesByCategory, DEFAULT_BUSINESS_INFO, cancellationsAndNoShows } from "../../shared/helpers";
+import { getAppointmentHistory, getAllAppointmentHistory, subscribeClientSessions, addClientSession, updateClientSession, deleteClientSession, createCombo, deleteCombo, activateCombo, updateCombo } from "../../shared/firestoreApi";
 import { Package } from "lucide-react";
 import styles from "../../shared/styles";
 
@@ -392,6 +392,14 @@ export function ClientesView({ clients, onUpdateClient, onDeleteClient, onAddCli
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editDiscounts, setEditDiscounts] = useState({});
+  const [showFaltas, setShowFaltas] = useState(false);
+  const [allHistory, setAllHistory] = useState(null);
+
+  function openFaltas() {
+    setShowFaltas(true);
+    setAllHistory(null);
+    getAllAppointmentHistory().then(setAllHistory);
+  }
 
   useEffect(() => {
     if (!selected) { setMovements([]); return; }
@@ -712,9 +720,50 @@ export function ClientesView({ clients, onUpdateClient, onDeleteClient, onAddCli
     );
   }
 
+  if (showFaltas) {
+    const rows = cancellationsAndNoShows(allHistory || [], appointments);
+    const samePhone = (a, b) => !!a && !!b && formatPhoneForWhatsapp(a) === formatPhoneForWhatsapp(b);
+    const findClient = (r) => clients.find(c => (r.clientId && c.id === r.clientId) || samePhone(c.phone, r.clientPhone));
+    const dates = (list) => list.map(x => `${x.dateKey ? formatDateShort(x.dateKey) : "?"} ${x.start || ""}`.trim()).join(", ");
+    return (
+      <div style={styles.viewWrap}>
+        <button style={styles.backBtn} onClick={() => setShowFaltas(false)}>
+          <ChevronLeft size={16} /> Clientes
+        </button>
+        <h2 style={styles.sectionTitle}>Cancelaciones y faltas</h2>
+        {allHistory === null ? (
+          <p style={styles.emptyMsg}>Cargando…</p>
+        ) : rows.length === 0 ? (
+          <p style={styles.emptyMsg}>Nadie canceló ni faltó todavía.</p>
+        ) : (
+          <div style={styles.clientList}>
+            {rows.map(r => {
+              const client = findClient(r);
+              return (
+                <button key={r.key} style={{ ...styles.clientRow, cursor: client ? "pointer" : "default" }} onClick={() => { if (client) { setShowFaltas(false); setSelected(client); } }}>
+                  <div style={{ flex: 1, textAlign: "left" }}>
+                    <span style={styles.clientRowName}>{client?.name || r.clientName || "Sin nombre"}</span>
+                    <div style={styles.clientRowMeta}>
+                      {r.cancellations.length} cancelaci{r.cancellations.length === 1 ? "ón" : "ones"} · {r.noShows.length} falta{r.noShows.length === 1 ? "" : "s"}
+                    </div>
+                    {r.cancellations.length > 0 && <div style={{ ...styles.clientRowMeta, color: "#A6483A" }}>Canceló: {dates(r.cancellations)}</div>}
+                    {r.noShows.length > 0 && <div style={{ ...styles.clientRowMeta, color: "#8A6A20" }}>No vino: {dates(r.noShows)}</div>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={styles.viewWrap}>
       <h2 style={styles.sectionTitle}>Clientes ({clients.length})</h2>
+      <button style={{ ...styles.addServiceBtn, marginBottom: 10 }} onClick={openFaltas}>
+        Cancelaciones y faltas
+      </button>
       <input
         style={styles.input}
         value={search}
@@ -925,18 +974,20 @@ export function ServiciosView({ services, onAddService, onUpdateService, onDelet
   const [showMsgs, setShowMsgs] = useState(false);
   const [msgRecordatorio, setMsgRecordatorio] = useState("");
   const [msgConfirmacion, setMsgConfirmacion] = useState("");
+  const [msgSena, setMsgSena] = useState("");
   const [msgSaved, setMsgSaved] = useState(false);
 
   useEffect(() => {
     if (businessInfo) {
       setMsgRecordatorio(businessInfo.msgRecordatorio || "");
       setMsgConfirmacion(businessInfo.msgConfirmacion || "");
+      setMsgSena(businessInfo.msgSena || DEFAULT_BUSINESS_INFO.msgSena);
     }
-  }, [businessInfo?.msgRecordatorio, businessInfo?.msgConfirmacion]);
+  }, [businessInfo?.msgRecordatorio, businessInfo?.msgConfirmacion, businessInfo?.msgSena]);
 
   function saveMsgs(e) {
     e.preventDefault();
-    onSaveBusinessInfo({ msgRecordatorio, msgConfirmacion });
+    onSaveBusinessInfo({ msgRecordatorio, msgConfirmacion, msgSena });
     setMsgSaved(true);
     setTimeout(() => setMsgSaved(false), 2000);
   }
@@ -1208,6 +1259,13 @@ export function ServiciosView({ services, onAddService, onUpdateService, onDelet
               style={{ ...styles.input, height: 72, resize: "vertical", fontFamily: "inherit", fontSize: 13 }}
               value={msgConfirmacion}
               onChange={e => setMsgConfirmacion(e.target.value)}
+            />
+
+            <label style={{ ...styles.fieldLabel, marginTop: 10 }}>Pedido de seña</label>
+            <textarea
+              style={{ ...styles.input, height: 72, resize: "vertical", fontFamily: "inherit", fontSize: 13 }}
+              value={msgSena}
+              onChange={e => setMsgSena(e.target.value)}
             />
 
             <div style={styles.modalActions}>

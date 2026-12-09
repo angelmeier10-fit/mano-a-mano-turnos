@@ -16,10 +16,10 @@ import {
   listenClients, upsertClientByName, updateClient, deleteClient,
   listenBusinessInfo, setBusinessInfo,
   listenGiftCards, listenCombos,
-  listenIncomingPendingGiftCards, listenIncomingPendingCombos,
+  listenIncomingPendingGiftCards, listenIncomingPendingCombos, listenIncomingClientHistory,
   listenLocations, addLocation, updateLocation, deleteLocation,
 } from "../../shared/firestoreApi";
-import { DEFAULT_BUSINESS_INFO, GoogleFontsHref, sortLocations, subscriptionStatus, parseSharedContact } from "../../shared/helpers";
+import { DEFAULT_BUSINESS_INFO, GoogleFontsHref, sortLocations, subscriptionStatus, parseSharedContact, isGiftCardAppt, historyEventNotice } from "../../shared/helpers";
 import styles from "../../shared/styles";
 
 function GoogleFontsLoader() {
@@ -54,6 +54,7 @@ export default function App() {
   const [locations, setLocations] = useState([]);
   const [apptNotifs, setApptNotifs] = useState([]); // [{ id, clientName, dateKey, start }]
   const [purchaseNotifs, setPurchaseNotifs] = useState([]); // [{ id, kind: "giftcard"|"combo", label }]
+  const [historyNotifs, setHistoryNotifs] = useState([]); // [{ id, cancelled, text }]
   const [openApptId, setOpenApptId] = useState(null);
   const [sharedContact, setSharedContact] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -110,10 +111,11 @@ export default function App() {
     const unsubAppts = listenAppointments(setAppointments);
     const sessionStart = Date.now();
     const unsubIncoming = listenIncomingPendingAppointments(sessionStart, (a) => {
-      setApptNotifs(prev => [...prev, { id: a.id, clientName: a.clientName, dateKey: a.dateKey, start: a.start }]);
+      const giftCard = isGiftCardAppt(a);
+      setApptNotifs(prev => [...prev, { id: a.id, clientName: a.clientName, dateKey: a.dateKey, start: a.start, giftCard }]);
       if ("Notification" in window && Notification.permission === "granted") {
-        new Notification("Nuevo turno solicitado", {
-          body: `${a.clientName} · ${a.dateKey} ${a.start}`,
+        new Notification(giftCard ? "Nuevo turno con gift card" : "Nuevo turno solicitado", {
+          body: `${giftCard ? "Gift card · " : ""}${a.clientName} · ${a.dateKey} ${a.start}`,
           icon: "/mano-a-mano-agenda/favicon.ico",
         });
       }
@@ -146,9 +148,20 @@ export default function App() {
         });
       }
     });
+    const unsubIncomingHistory = listenIncomingClientHistory(sessionStart, (e) => {
+      const cancelled = e.eventType === "cancelado_cliente";
+      const text = historyEventNotice(e);
+      setHistoryNotifs(prev => [...prev, { id: e.id, cancelled, text }]);
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification(cancelled ? "Turno cancelado" : "Turno reprogramado", {
+          body: text,
+          icon: "/mano-a-mano-agenda/favicon.ico",
+        });
+      }
+    });
     return () => {
       unsubServices(); unsubAppts(); unsubIncoming(); unsubClients(); unsubAvail(); unsubBiz(); unsubGiftCards(); unsubCombos(); unsubLocations();
-      unsubIncomingGiftCards(); unsubIncomingCombos();
+      unsubIncomingGiftCards(); unsubIncomingCombos(); unsubIncomingHistory();
     };
   }, [user, bizId]);
 
@@ -245,7 +258,20 @@ export default function App() {
             }}
             style={{ background: "#B5654A", color: "#fff", padding: "12px 16px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.2)" }}
           >
-            <span style={{ fontSize: 13.5, fontWeight: 600 }}>Nuevo turno: {n.clientName} · {n.dateKey} {n.start}</span>
+            <span style={{ fontSize: 13.5, fontWeight: 600 }}>{n.giftCard ? "Nuevo turno con gift card" : "Nuevo turno"}: {n.clientName} · {n.dateKey} {n.start}</span>
+            <span style={{ fontSize: 20, lineHeight: 1, opacity: 0.8 }}>×</span>
+          </div>
+        ))}
+        {historyNotifs.map(n => (
+          <div
+            key={n.id}
+            onClick={() => {
+              setHistoryNotifs(prev => prev.filter(x => x.id !== n.id));
+              setView("clientes");
+            }}
+            style={{ background: n.cancelled ? "#A6483A" : "#6E7F5C", color: "#fff", padding: "12px 16px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.2)" }}
+          >
+            <span style={{ fontSize: 13.5, fontWeight: 600 }}>{n.text}</span>
             <span style={{ fontSize: 20, lineHeight: 1, opacity: 0.8 }}>×</span>
           </div>
         ))}

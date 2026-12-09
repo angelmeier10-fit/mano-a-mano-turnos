@@ -18,6 +18,7 @@ export const DEFAULT_BUSINESS_INFO = {
   whatsapp: "",
   msgRecordatorio: "Hola {nombre}! Te recuerdo tu turno de {servicio} {cuando} a las {hora} hs en {direccion}. ¡Te espero!",
   msgConfirmacion: "Hola {nombre}! Te confirmo tu turno de {servicio} el {fecha} a las {hora} hs en {direccion}. ¡Te espero!",
+  msgSena: "Hola {nombre}! Para confirmar tu turno de {servicio} el {fecha} a las {hora} hs te pido una seña. Cuando la transfieras, mandame el comprobante por acá. ¡Gracias!",
 };
 
 export const STATUS = {
@@ -438,4 +439,75 @@ export function giftCardDesignId(id) {
 export function enabledGiftCardDesigns(businessInfo) {
   const on = businessInfo?.giftCardDesigns || DEFAULT_GIFT_CARD_DESIGNS;
   return GIFT_CARD_DESIGNS.filter(d => d.id === "classic" || on.includes(d.id));
+}
+
+// ── Turnos pendientes: gift card, seña, hora de reserva ──
+
+// El código de gift card viaja en el turno desde la reserva; paidByGiftCard recién al confirmar.
+export function isGiftCardAppt(appt) {
+  return !!(appt?.paidByGiftCard || appt?.giftCardCode);
+}
+
+export function formatBookedAt(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.getDate()}/${d.getMonth() + 1} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function datesUpTo(dateKeys, maxDateKey) {
+  return maxDateKey ? dateKeys.filter(k => k <= maxDateKey) : dateKeys;
+}
+
+// Gift cards y combos ya están pagos: no llevan seña.
+export function depositApplies(appt) {
+  return !isGiftCardAppt(appt) && !appt?.comboId && !appt?.paidByCombo;
+}
+
+export function needsDeposit(appt) {
+  return depositApplies(appt) && appt?.status === "pendiente" && !appt?.depositPaid;
+}
+
+export function defaultDepositAmount(appt) {
+  return Math.round(Math.max(0, (appt?.price || 0) - (appt?.discount || 0)) / 2);
+}
+
+export function fillMessage(template, vars) {
+  return Object.entries(vars).reduce((msg, [k, v]) => msg.split(`{${k}}`).join(v ?? ""), template || "");
+}
+
+// ── Cancelaciones y reprogramaciones del cliente ──
+
+function dayMonth(dKey) {
+  if (!dKey) return "?";
+  const [, m, d] = dKey.split("-");
+  return `${Number(d)}/${Number(m)}`;
+}
+
+export function historyEventNotice(e) {
+  const from = `${dayMonth(e.originalDateKey)} ${e.originalStart || ""}`.trim();
+  if (e.eventType === "reprogramado_cliente") {
+    return `Reprogramó: ${e.clientName} · ${from} → ${dayMonth(e.newDateKey)} ${e.newStart || ""}`.trim();
+  }
+  return `Canceló: ${e.clientName} · ${from}`;
+}
+
+export function cancellationsAndNoShows(history, appointments) {
+  const groups = new Map();
+  const groupFor = (x) => {
+    const key = x.clientId || x.clientPhone || x.clientName;
+    if (!key) return null;
+    if (!groups.has(key)) groups.set(key, { key, clientId: x.clientId || null, clientPhone: x.clientPhone || "", clientName: x.clientName || "", cancellations: [], noShows: [], total: 0 });
+    return groups.get(key);
+  };
+  for (const e of history) {
+    if (e.eventType !== "cancelado_cliente") continue;
+    groupFor(e)?.cancellations.push({ dateKey: e.originalDateKey, start: e.originalStart });
+  }
+  for (const a of appointments) {
+    if (a.status !== "ausente") continue;
+    groupFor(a)?.noShows.push({ dateKey: a.dateKey, start: a.start });
+  }
+  return [...groups.values()]
+    .map(g => ({ ...g, total: g.cancellations.length + g.noShows.length }))
+    .sort((a, b) => b.total - a.total || a.clientName.localeCompare(b.clientName));
 }

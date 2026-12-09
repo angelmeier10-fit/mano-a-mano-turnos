@@ -171,6 +171,7 @@ function BookingForGiftCard({ gc, services, availability, locations, businessInf
       onBookSlot={onBookSlot}
       onUpsertClient={onUpsertClient}
       giftCardCode={gc.code}
+      maxDateKey={gc.expiresAt}
       preselectedServiceId={gc.serviceId}
       onBack={onBack}
     />

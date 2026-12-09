@@ -5,7 +5,7 @@ import {
   formatPrice, formatDateLong, formatDateShort, DAY_NAMES, formatPhoneForWhatsapp,
   applyClientDiscount, getTrafficSource, HOW_FOUND_OPTIONS, getReferralAmount,
   slotLocationId, serviceAtLocation, servicePrice, locationSnapshot, servicePaymentLink, startTimes,
-  groupServicesByCategory,
+  groupServicesByCategory, datesUpTo,
 } from "../../shared/helpers";
 import { PayButton } from "./TransferInfo";
 import { getClientDiscountPublic, getCombosByPhone, isExistingClientPublic, getReferralCreditPublic } from "../../shared/firestoreApi";
@@ -44,7 +44,7 @@ function writeConfirmed(booking) {
   }
 }
 
-export default function ReservarView({ services: allServices, availability: allAvailability, locations = [], businessInfo, onBookSlot, onUpsertClient, onNavigateToMiTurno, giftCardCode, combo, preselectedServiceId, initialServiceId, onBack, onGoGiftCard, onGoCombo, referralMode = false }) {
+export default function ReservarView({ services: allServices, availability: allAvailability, locations = [], businessInfo, onBookSlot, onUpsertClient, onNavigateToMiTurno, giftCardCode, combo, preselectedServiceId, initialServiceId, onBack, onGoGiftCard, onGoCombo, referralMode = false, maxDateKey }) {
   // Con 0 o 1 lugar no hay que elegir. Con varios, se filtran servicios y cupos por el lugar elegido.
   const multiLoc = locations.length > 1;
   const [locationId, setLocationId] = useState(multiLoc ? null : (locations[0]?.id || null));
@@ -102,10 +102,10 @@ export default function ReservarView({ services: allServices, availability: allA
   const availableDates = useMemo(() => {
     const todayK = dateKey(new Date());
     const service = services.find(s => s.id === serviceId);
-    return Object.keys(availabilityByDate)
+    return datesUpTo(Object.keys(availabilityByDate)
       .filter(dKey => dKey >= todayK && openTimes(dKey, service).length > 0)
-      .sort();
-  }, [availabilityByDate, services, serviceId]);
+      .sort(), maxDateKey);
+  }, [availabilityByDate, services, serviceId, maxDateKey]);
 
   const availableDatesSet = useMemo(() => new Set(availableDates), [availableDates]);
 

@@ -507,6 +507,16 @@ export async function getAppointmentHistory(clientId) {
   }
 }
 
+export async function getAllAppointmentHistory() {
+  try {
+    const snap = await getDocs(bcol("appointmentHistory"));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (e) {
+    console.error("[appointmentHistory] No se pudo leer el historial completo:", e);
+    return [];
+  }
+}
+
 // Cancela un turno desde la app pública. El cliente debe proveer el cancelToken
 // que recibió al reservar (se envía como cancelProof para que Firestore lo valide).
 // historyData es opcional: { clientId, clientPhone, clientName, originalDateKey,
@@ -688,6 +698,16 @@ export function listenIncomingPendingAppointments(sessionStart, onNew) {
       }
     });
   }, (err) => console.error("[listenIncomingPendingAppointments] snapshot error:", err));
+}
+// Cancelaciones y reprogramaciones hechas por el cliente desde la app pública, después de sessionStart.
+export function listenIncomingClientHistory(sessionStart, onNew) {
+  return onSnapshot(query(bcol("appointmentHistory"), where("happenedAt", ">", sessionStart)), (snap) => {
+    snap.docChanges().forEach(change => {
+      if (change.type !== "added") return;
+      const e = { id: change.doc.id, ...change.doc.data() };
+      if (e.eventType === "cancelado_cliente" || e.eventType === "reprogramado_cliente") onNew(e);
+    });
+  }, (err) => console.error("[listenIncomingClientHistory] snapshot error:", err));
 }
 export function listenIncomingPendingGiftCards(sessionStart, onNew) {
   return onSnapshot(query(bcol("giftCards"), where("createdAt", ">", sessionStart)), (snap) => {

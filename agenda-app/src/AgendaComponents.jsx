@@ -5,6 +5,7 @@ import {
   formatPrice, getAppointmentPrice, formatDateLong, formatDateShort, pad, DAY_NAMES, MONTH_NAMES, STATUS, getRecurringDateKeys, getRecurringDateKeysByRange,
   formatPhoneForWhatsapp, parseDateKeyAsLocal, getReferralAmount,
   slotLocationId, serviceAtLocation, servicePrice, locationSnapshot, appointmentAddress, apptSlotIds, freeRanges, applyClientDiscount,
+  isGiftCardAppt, formatBookedAt, depositApplies, needsDeposit, defaultDepositAmount, fillMessage, DEFAULT_BUSINESS_INFO,
 } from "../../shared/helpers";
 import styles from "../../shared/styles";
 import { MonthView, MiniCalendar } from "./CalendarViews";
@@ -535,7 +536,8 @@ export function AgendaView({
                               {multiLoc && a.locationName && <div style={{ fontSize: 10.5, color: "#8A8275" }}>{a.locationName}</div>}
                               <div style={styles.apptService}>
                                 {svc.name}
-                                {a.paidByGiftCard && <span style={{ marginLeft: 5, fontSize: 10, background: "#EBF3E6", color: "#4A5A40", borderRadius: 6, padding: "1px 6px", fontWeight: 700 }}>🎁 Gift Card</span>}
+                                {needsDeposit(a) && <span style={{ marginLeft: 5, fontSize: 10, background: "#F5E8CF", color: "#8A6A20", borderRadius: 6, padding: "1px 6px", fontWeight: 700 }}>Sin seña</span>}
+                                {isGiftCardAppt(a) && <span style={{ marginLeft: 5, fontSize: 10, background: "#EBF3E6", color: "#4A5A40", borderRadius: 6, padding: "1px 6px", fontWeight: 700 }}>🎁 Gift Card</span>}
                                 {a.paidByCombo && <span style={{ marginLeft: 5, fontSize: 10, background: "#EAE3F5", color: "#4A3E6B", borderRadius: 6, padding: "1px 6px", fontWeight: 700 }}>📦 Combo</span>}
                               </div>
                             </button>
@@ -1200,6 +1202,62 @@ function TurnoAnamnesisSection({ client }) {
 
 // Turno que llegó por el link de referidos: una vez completado, se elige a qué cliente
 // corresponde el nombre que escribió y se le acredita el descuento para su próximo turno.
+function DepositSection({ appt, businessInfo, serviceName }) {
+  const [paid, setPaid] = useState(!!appt.depositPaid);
+  const [amount, setAmount] = useState(String(appt.depositAmount ?? defaultDepositAmount(appt)));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const waPhone = formatPhoneForWhatsapp(appt.clientPhone);
+  const msg = fillMessage(businessInfo?.msgSena || DEFAULT_BUSINESS_INFO.msgSena, {
+    nombre: appt.clientName, servicio: serviceName || "", fecha: formatDateLong(appt.dateKey), hora: appt.start,
+  });
+  const askLink = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : null;
+
+  async function save(nextPaid) {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await updateAppointment(appt.id, { depositPaid: nextPaid, depositAmount: Math.max(0, Number(amount) || 0) });
+      setPaid(nextPaid);
+    } catch (e) {
+      console.error("[seña] No se pudo guardar:", e);
+      setError("No se pudo guardar la seña. Probá de nuevo.");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div style={{ background: paid ? "#EBF3E6" : "#F5E8CF", border: `1.5px solid ${paid ? "#B9CDA9" : "#E2C88E"}`, borderRadius: 10, padding: "10px 12px", margin: "6px 0 14px", fontSize: 13 }}>
+      <div style={{ fontWeight: 700, color: paid ? "#4A5A40" : "#8A6A20" }}>
+        {paid ? `Seña pagada · ${formatPrice(Number(amount) || 0)}` : "Sin seña"}
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
+        <span style={{ color: "#6A6055" }}>$</span>
+        <input type="number" inputMode="numeric" min="0" style={{ ...styles.input, flex: 1, margin: 0 }} value={amount} onChange={e => setAmount(e.target.value)} aria-label="Monto de la seña" />
+        <button type="button" disabled={saving} onClick={() => save(true)}
+          style={{ ...styles.saveBtn, width: "auto", padding: "0 14px", margin: 0, opacity: saving ? 0.5 : 1 }}>
+          {paid ? "Actualizar" : "Seña pagada"}
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 14, marginTop: 8 }}>
+        {!paid && askLink && (
+          <a href={askLink} target="_blank" rel="noopener noreferrer" style={{ color: "#B5654A", fontWeight: 600, textDecoration: "none" }}>
+            Pedir seña por WhatsApp
+          </a>
+        )}
+        {paid && (
+          <button type="button" disabled={saving} onClick={() => save(false)} style={{ background: "none", border: "none", padding: 0, color: "#8A8275", cursor: "pointer", fontSize: 13 }}>
+            Desmarcar
+          </button>
+        )}
+      </div>
+      {error && <div style={{ color: "#A6483A", marginTop: 6 }}>{error}</div>}
+    </div>
+  );
+}
+
 function ReferralSection({ appt, clients, amount }) {
   const [referrerId, setReferrerId] = useState("");
   const [creditedId, setCreditedId] = useState(appt.referrerClientId || null);
@@ -1359,6 +1417,13 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
           <h3 style={styles.modalTitle}>{initial ? "Editar turno" : "Nuevo turno"}</h3>
           <button type="button" style={styles.iconBtn} onClick={onClose}><X size={18} /></button>
         </div>
+
+        {initial && (initial.createdAt || isGiftCardAppt(initial)) && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, color: "#8A8275", margin: "-4px 0 10px" }}>
+            {initial.createdAt && <span>Reservó el {formatBookedAt(initial.createdAt)}</span>}
+            {isGiftCardAppt(initial) && <span style={{ fontSize: 11, background: "#EBF3E6", color: "#4A5A40", borderRadius: 6, padding: "1px 7px", fontWeight: 700 }}>🎁 Gift Card</span>}
+          </div>
+        )}
 
         {initial && (
           <div style={styles.statusRow}>
@@ -1526,6 +1591,8 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
             Incluye {formatPrice(initial.referralCreditApplied)} de crédito por recomendar.
           </div>
         )}
+
+        {initial?.id && depositApplies(initial) && <DepositSection appt={initial} businessInfo={businessInfo} serviceName={svc?.name} />}
 
         {initial?.referredByName && getReferralAmount(businessInfo) > 0 && <ReferralSection appt={initial} clients={clients} amount={getReferralAmount(businessInfo)} />}
 
