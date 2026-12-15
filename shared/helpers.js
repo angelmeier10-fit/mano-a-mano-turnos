@@ -159,6 +159,14 @@ export function getAppointmentPrice(appt, service) {
   return Math.max(0, basePrice - (appt?.discount || 0));
 }
 
+// Al editar un turno se respeta el precio con el que se reservó, aunque el servicio haya aumentado.
+// Un turno sin lugar guardado cuenta como del lugar que muestra el formulario (defaultLocationId).
+export function editedApptPrice(appt, { serviceId, locationId }, currentPrice, defaultLocationId = null) {
+  if (appt.paidByCombo) return 0;
+  const sameLocation = (appt.locationId || defaultLocationId) === locationId;
+  return appt.price != null && appt.serviceId === serviceId && sameLocation ? appt.price : currentPrice;
+}
+
 // ---------- Lugares de atención ----------
 // Con 0 lugares se usa la dirección del negocio. Los cupos sin locationId (cargados antes
 // de tener lugares) cuentan como del primer lugar.

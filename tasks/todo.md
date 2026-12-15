@@ -415,3 +415,10 @@ y descanso después de cada servicio.
 - [x] Vista semana: Liberado se ve (gris), no cuenta en estadísticas ni en "Hoy"
 - [x] Verificar: tests + build
 - Revisión: 50 tests unitarios OK, build agenda y reservas OK. Reactivar desde Cancelado también re-ocupa el horario (antes no lo hacía).
+
+## Seña al crear y estado que guarda los cambios — 2026-12-15
+- [x] Nuevo turno: casilla "Seña pagada" con monto (50% sugerido); en series, solo el primero
+- [x] Editar turno: tocar un estado guarda también los cambios; si falla, no cambia el estado y el modal sigue abierto
+- [x] Guardar un turno liberado/cancelado ya no vuelve a ocupar el horario
+- [x] Editar un turno conserva su precio original (combo: $0), salvo cambio de servicio o lugar
+- Revisión: 51 tests unitarios y builds OK; 8 casos en navegador contra el emulador OK.

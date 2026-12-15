@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Calendar, Plus, X, Check, Clock, ChevronLeft, ChevronRight, Trash2, MessageCircle, DollarSign, CalendarPlus, Copy, Share2, ChevronDown, ChevronUp, Contact, User, Zap } from "lucide-react";
 import {
   dateKey, timeToMinutes, minutesToTime, addDays, startOfWeek,
-  formatPrice, getAppointmentPrice, formatDateLong, formatDateShort, pad, DAY_NAMES, MONTH_NAMES, STATUS, getRecurringDateKeys, getRecurringDateKeysByRange,
+  formatPrice, getAppointmentPrice, editedApptPrice, formatDateLong, formatDateShort, pad, DAY_NAMES, MONTH_NAMES, STATUS, getRecurringDateKeys, getRecurringDateKeysByRange,
   formatPhoneForWhatsapp, parseDateKeyAsLocal, getReferralAmount,
   slotLocationId, serviceAtLocation, servicePrice, locationSnapshot, appointmentAddress, apptSlotIds, freeRanges, applyClientDiscount,
   isGiftCardAppt, formatBookedAt, depositApplies, needsDeposit, defaultDepositAmount, fillMessage, DEFAULT_BUSINESS_INFO, holdsSlot,
@@ -261,8 +261,10 @@ export function AgendaView({
     setEditingAppt(null);
   }
 
-  async function saveAppt(data) {
-    const duplicate = appointments.find(a =>
+  // Con nextStatus, además de guardar los cambios del turno editado, lo pasa a ese estado.
+  async function saveAppt(data, nextStatus) {
+    const willHoldSlot = !editingAppt || holdsSlot(nextStatus || editingAppt.status);
+    const duplicate = willHoldSlot && appointments.find(a =>
       holdsSlot(a.status) &&
       a.dateKey === data.dateKey &&
       a.start === data.start &&
@@ -283,9 +285,18 @@ export function AgendaView({
     }
     if (editingAppt) {
       const mergedData = { ...data, ...(clientId ? { clientId } : {}) };
+      const heldSlot = holdsSlot(editingAppt.status);
       let slotFields;
       try {
-        slotFields = await updateAppointmentWithSlotSwap(editingAppt.id, apptSlotIds(editingAppt), mergedData);
+        if (willHoldSlot) {
+          slotFields = await updateAppointmentWithSlotSwap(
+            editingAppt.id,
+            heldSlot ? apptSlotIds(editingAppt) : [],
+            heldSlot ? mergedData : { ...mergedData, status: nextStatus },
+          );
+        } else {
+          await onUpdateAppt(editingAppt.id, mergedData);
+        }
       } catch (e) {
         alert(e.message || "No se pudo guardar el turno.");
         return;
@@ -321,15 +332,21 @@ export function AgendaView({
           newEnd: data.end,
         });
       }
+      if (nextStatus) {
+        const savedAppt = { ...editingAppt, ...mergedData, ...slotFields };
+        setApptStatus(savedAppt.id, nextStatus, savedAppt.fromAvailabilityId, savedAppt.clientPhone, savedAppt);
+      }
     } else {
       const weeks = data.repeatWeeks || 1;
       const baseDate = parseDateKeyAsLocal(data.dateKey);
+      // La seña es una sola: queda en el primer turno de la serie.
+      const { depositPaid, depositAmount, ...withoutDeposit } = data;
       for (let i = 0; i < weeks; i++) {
         const dKey = i === 0 ? data.dateKey : dateKey(addDays(baseDate, 7 * i));
         const dup = appointments.find(a => holdsSlot(a.status) && a.dateKey === dKey && a.start === data.start);
         if (dup) { alert(`Ya existe un turno a las ${data.start} el ${dKey}. Se omitió esa semana.`); continue; }
         try {
-          const ref = await onCreateAppt({ status: "confirmado", ...data, dateKey: dKey, ...(clientId ? { clientId } : {}) });
+          const ref = await onCreateAppt({ status: "confirmado", ...(i === 0 ? data : withoutDeposit), dateKey: dKey, ...(clientId ? { clientId } : {}) });
           if (data.comboId && ref?.id) {
             redeemComboSession(data.comboId, ref.id).catch((e) => console.error("[saveAppt] redeemComboSession falló:", e));
           }
@@ -1348,13 +1365,21 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
   const [showClientQuickView, setShowClientQuickView] = useState(false);
   const [showDateCalendar, setShowDateCalendar] = useState(false);
   const [repeatWeeks, setRepeatWeeks] = useState(1);
+  const [depositPaid, setDepositPaid] = useState(false);
+  const [depositAmount, setDepositAmount] = useState(null);
+  const [saving, setSaving] = useState(false);
   const fromAvailabilityId = initial?.fromAvailabilityId || prefill?.fromAvailabilityId || null;
   const [locationId, setLocationId] = useState(initial?.locationId || prefill?.locationId || locations[0]?.id || null);
   const location = locations.find(l => l.id === locationId) || null;
+  const formValues = JSON.stringify([dateVal, start, serviceId, clientName, clientPhone, notes, Number(discount) || 0, locationId]);
+  const [savedValues] = useState(formValues);
   const visibleServices = services.filter(s => s.id === serviceId || serviceAtLocation(s, locations.length > 1 ? locationId : null));
 
   const svc = services.find(s => s.id === serviceId);
-  const svcPrice = servicePrice(svc, locationId);
+  const currentPrice = servicePrice(svc, locationId);
+  const svcPrice = initial
+    ? editedApptPrice(initial, { serviceId, locationId }, currentPrice, locations[0]?.id || null)
+    : currentPrice;
   const end = svc ? minutesToTime(timeToMinutes(start) + svc.duration) : start;
 
   const availableCombo = combos.find(c =>
@@ -1386,11 +1411,31 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
     return nameMatch || phoneMatch;
   }).slice(0, 5);
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (!clientName.trim() || !serviceId) return;
-    const paidByCombo = !initial && useCombo && !!availableCombo;
-    onSave({
+  const paidByCombo = !initial && useCombo && !!availableCombo;
+  const depositValue = depositAmount ?? String(defaultDepositAmount({ price: svcPrice, discount: Number(discount) || 0 }));
+
+  async function submit(nextStatus) {
+    if (saving) return;
+    if (!clientName.trim() || !serviceId || !start) {
+      if (nextStatus) window.alert("Completá el cliente, la hora y el servicio para guardar los cambios.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave(formData(), nextStatus);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleStatusClick(status) {
+    if (saving) return;
+    if (formValues === savedValues) onStatusChange(status);
+    else submit(status);
+  }
+
+  function formData() {
+    return {
       dateKey: dateVal, start, end, serviceId, clientName, clientPhone, notes,
       price: paidByCombo ? 0 : svcPrice,
       discount: paidByCombo ? 0 : (Number(discount) || 0),
@@ -1398,7 +1443,8 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
       ...(paidByCombo ? { paidByCombo: true, comboId: availableCombo.id } : {}),
       ...(fromAvailabilityId ? { fromAvailabilityId } : {}),
       ...(!initial && repeatWeeks > 1 ? { repeatWeeks } : {}),
-    });
+      ...(!initial && depositPaid && !paidByCombo ? { depositPaid: true, depositAmount: Math.max(0, Number(depositValue) || 0) } : {}),
+    };
   }
 
   function whatsappLink() {
@@ -1432,7 +1478,7 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
 
   return (
     <div style={styles.modalOverlay} onClick={onClose}>
-      <form style={styles.modal} onClick={e => e.stopPropagation()} onSubmit={handleSubmit}>
+      <form style={styles.modal} onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); submit(); }}>
         <div style={styles.modalHeader}>
           <h3 style={styles.modalTitle}>{initial ? "Editar turno" : "Nuevo turno"}</h3>
           <button type="button" style={styles.iconBtn} onClick={onClose}><X size={18} /></button>
@@ -1451,7 +1497,8 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
               <button
                 type="button"
                 key={key}
-                onClick={() => onStatusChange(key)}
+                disabled={saving}
+                onClick={() => handleStatusClick(key)}
                 style={{
                   ...styles.statusChip,
                   ...(initial.status === key ? { background: val.color, color: "#fff", borderColor: val.color } : {}),
@@ -1614,6 +1661,21 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
 
         {initial?.id && depositApplies(initial) && <DepositSection appt={initial} businessInfo={businessInfo} serviceName={svc?.name} />}
 
+        {!initial && !paidByCombo && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, margin: "6px 0 10px" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, fontSize: 13.5, fontWeight: 600, color: "#2A2622", cursor: "pointer" }}>
+              <input type="checkbox" checked={depositPaid} onChange={e => setDepositPaid(e.target.checked)} />
+              Seña pagada
+            </label>
+            {depositPaid && (
+              <>
+                <span style={{ color: "#6A6055" }}>$</span>
+                <input type="number" inputMode="numeric" min="0" style={{ ...styles.input, width: 130, margin: 0 }} value={depositValue} onChange={e => setDepositAmount(e.target.value)} aria-label="Monto de la seña" />
+              </>
+            )}
+          </div>
+        )}
+
         {initial?.referredByName && getReferralAmount(businessInfo) > 0 && <ReferralSection appt={initial} clients={clients} amount={getReferralAmount(businessInfo)} />}
 
         {!initial && (
@@ -1649,7 +1711,7 @@ function ApptFormModal({ services, clients, appointments = [], combos = [], init
           )}
           <div style={{ flex: 1 }} />
           <button type="button" style={styles.cancelBtn} onClick={onClose}>Cancelar</button>
-          <button type="submit" style={styles.saveBtn}>
+          <button type="submit" disabled={saving} style={{ ...styles.saveBtn, opacity: saving ? 0.5 : 1 }}>
             <Check size={16} /> {initial ? "Guardar" : "Crear turno"}
           </button>
         </div>

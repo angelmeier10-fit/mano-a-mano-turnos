@@ -86,3 +86,14 @@ test("liberado y cancelado no ocupan el horario; el resto sí", () => {
   assert.equal(holdsSlot("cancelado"), false);
   for (const s of ["pendiente", "confirmado", "completado", "ausente"]) assert.equal(holdsSlot(s), true);
 });
+
+test("editar un turno conserva su precio, salvo que cambie el servicio o el lugar", async () => {
+  const { editedApptPrice } = await import("../shared/helpers.js");
+  const appt = { serviceId: "s1", locationId: "centro", price: 20000 };
+  assert.equal(editedApptPrice(appt, { serviceId: "s1", locationId: "centro" }, 25000), 20000);
+  assert.equal(editedApptPrice(appt, { serviceId: "s2", locationId: "centro" }, 25000), 25000);
+  assert.equal(editedApptPrice(appt, { serviceId: "s1", locationId: "norte" }, 25000), 25000);
+  assert.equal(editedApptPrice({ serviceId: "s1", price: 20000 }, { serviceId: "s1", locationId: null }, 25000), 20000);
+  assert.equal(editedApptPrice({ serviceId: "s1" }, { serviceId: "s1", locationId: null }, 25000), 25000);
+  assert.equal(editedApptPrice({ ...appt, price: 0, paidByCombo: true }, { serviceId: "s2", locationId: "norte" }, 25000), 0);
+});
