@@ -406,3 +406,12 @@ y descanso después de cada servicio.
   un turno existente, carga semanal con dos horarios, descanso de 5 min en Corte, exportar.
   Cupos viejos de 1 h y turno viejo con `booked` siguen andando.
 - Abrir una franja encima de turnos ya cargados ya no se rechaza: el turno queda ocupado adentro.
+
+## Estado "Liberado" (turno sin seña) — 2026-12-15
+- [x] helpers: STATUS.liberado + holdsSlot(status) (cancelado/liberado no ocupan horario) + test
+- [x] firestoreApi: chequeos de superposición usan holdsSlot
+- [x] Agenda: pasar a Liberado libera franjas y oculta el turno en "Mi turno" del cliente (sin historial de cancelación)
+- [x] Agenda: reactivar desde Liberado/Cancelado re-ocupa franjas; si otro tomó el horario, avisa y no reactiva
+- [x] Vista semana: Liberado se ve (gris), no cuenta en estadísticas ni en "Hoy"
+- [x] Verificar: tests + build
+- Revisión: 50 tests unitarios OK, build agenda y reservas OK. Reactivar desde Cancelado también re-ocupa el horario (antes no lo hacía).

@@ -26,7 +26,7 @@ import {
   arrayRemove,
 } from "firebase/firestore";
 import { firebaseConfig } from "./firebaseConfig";
-import { timeToMinutes, minutesToTime, publicApptFields, rescheduledStatus, apptSlotIds, slotsCoveringRange, fitsInFranja, busyEntry, releaseFranja, freeRanges, cutFreeRange } from "./helpers";
+import { holdsSlot, timeToMinutes, minutesToTime, publicApptFields, rescheduledStatus, apptSlotIds, slotsCoveringRange, fitsInFranja, busyEntry, releaseFranja, freeRanges, cutFreeRange } from "./helpers";
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 export const db = getFirestore(app);
@@ -199,7 +199,7 @@ export async function addAvailabilitySlot(slot) {
   // Los turnos que ya están en ese horario quedan ocupados dentro de la franja,
   // y la franja queda anotada en el turno para liberarla si se cancela.
   const apptSnap = await getDocs(query(bcol("appointments"), where("dateKey", "==", slot.dateKey)));
-  const appts = apptSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(a => a.status !== "cancelado");
+  const appts = apptSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(a => holdsSlot(a.status));
   const busy = busyInside(await busyOfAppts(appts), slot);
   const ref = await addDoc(bcol("availability"), { ...slot, ...(busy.length ? { busy } : {}) });
   await Promise.all(busy.map(b => updateDoc(bdoc("appointments", b.apptId), { extraAvailabilityIds: arrayUnion(ref.id) })));
@@ -290,6 +290,17 @@ export async function markBookingRefConfirmed(clientPhone, apptId) {
     console.error("[phoneIndex/bookings] No se pudo marcar como confirmado:", e, { phoneDigits, apptId });
   }
 }
+// Copia el estado del turno al registro del cliente (best-effort). "Mi turno" solo muestra
+// pendientes y confirmados, así que un turno liberado deja de verse hasta que se reactive.
+export async function setBookingRefStatus(clientPhone, apptId, status) {
+  const phoneDigits = normalizePhone(clientPhone);
+  if (!phoneDigits || !apptId) return;
+  try {
+    await setDoc(bdoc("phoneIndex", phoneDigits, "bookings", apptId), { status }, { merge: true });
+  } catch (e) {
+    console.error("[phoneIndex/bookings] No se pudo actualizar el estado:", e, { phoneDigits, apptId });
+  }
+}
 // Actualiza dateKey, start, end y serviceName en phoneIndex/bookings cuando el profesional
 // edita un turno desde la Agenda. Usa setDoc merge:true para cubrir el caso de que no exista.
 export async function updateBookingRef(clientPhone, apptId, { dateKey, start, end, serviceName, ...rest }) {
@@ -336,7 +347,7 @@ export async function addAvailabilitySlotsBatch(slots) {
     const apptSnap = await getDocs(query(bcol("appointments"), where("dateKey", "in", chunk)));
     apptSnap.forEach(d => {
       const data = d.data();
-      if (data.status !== "cancelado") existingAppts.push({ id: d.id, ...data });
+      if (holdsSlot(data.status)) existingAppts.push({ id: d.id, ...data });
     });
   }
 
@@ -413,7 +424,7 @@ export async function bookSlotAtomic(appt) {
     const apptSnap = await getDocs(query(bcol("appointments"), where("dateKey", "==", appt.dateKey)));
     const overlapping = apptSnap.docs.some(d => {
       const data = d.data();
-      return data.status !== "cancelado" && rangesOverlap(appt.start, appt.end, data.start, data.end);
+      return holdsSlot(data.status) && rangesOverlap(appt.start, appt.end, data.start, data.end);
     });
     if (overlapping) {
       throw new Error("Este horario ya fue reservado. Por favor elegí otro.");
@@ -750,7 +761,7 @@ export async function createAppointment(appt) {
   ));
   const overlapping = dupCheck.docs.some(d => {
     const data = d.data();
-    return data.status !== "cancelado" && rangesOverlap(appt.start, appt.end, data.start, data.end);
+    return holdsSlot(data.status) && rangesOverlap(appt.start, appt.end, data.start, data.end);
   });
   if (overlapping) {
     throw new Error(`Ya existe un turno que se superpone con ${appt.start}-${appt.end} el ${appt.dateKey}.`);
@@ -829,7 +840,7 @@ export async function updateAppointmentWithSlotSwap(apptId, oldSlotIds, newData)
   const activeDup = dupCheck.docs.find(d => {
     if (d.id === apptId) return false;
     const data = d.data();
-    return data.status !== "cancelado" && rangesOverlap(newData.start, newData.end, data.start, data.end);
+    return holdsSlot(data.status) && rangesOverlap(newData.start, newData.end, data.start, data.end);
   });
   if (activeDup) {
     throw new Error(`Ya existe un turno que se superpone con ${newData.start}-${newData.end} el ${newData.dateKey}.`);

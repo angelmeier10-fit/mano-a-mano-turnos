@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import {
-  dateKey, getMonthGrid, DAY_NAMES,
+  dateKey, getMonthGrid, DAY_NAMES, holdsSlot,
 } from "../../shared/helpers";
 import styles from "../../shared/styles";
 
@@ -13,7 +13,7 @@ export function MonthView({ appointments, monthDate, onSelectDay }) {
   const apptCountByDate = useMemo(() => {
     const map = {};
     appointments.forEach(a => {
-      if (a.status === "cancelado") return;
+      if (!holdsSlot(a.status)) return;
       map[a.dateKey] = (map[a.dateKey] || 0) + 1;
     });
     return map;

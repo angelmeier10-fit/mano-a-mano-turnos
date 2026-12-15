@@ -5,12 +5,12 @@ import {
   formatPrice, getAppointmentPrice, formatDateLong, formatDateShort, pad, DAY_NAMES, MONTH_NAMES, STATUS, getRecurringDateKeys, getRecurringDateKeysByRange,
   formatPhoneForWhatsapp, parseDateKeyAsLocal, getReferralAmount,
   slotLocationId, serviceAtLocation, servicePrice, locationSnapshot, appointmentAddress, apptSlotIds, freeRanges, applyClientDiscount,
-  isGiftCardAppt, formatBookedAt, depositApplies, needsDeposit, defaultDepositAmount, fillMessage, DEFAULT_BUSINESS_INFO,
+  isGiftCardAppt, formatBookedAt, depositApplies, needsDeposit, defaultDepositAmount, fillMessage, DEFAULT_BUSINESS_INFO, holdsSlot,
 } from "../../shared/helpers";
 import styles from "../../shared/styles";
 import { MonthView, MiniCalendar } from "./CalendarViews";
 import { ANAMNESIS_FIELDS, ClientQuickViewModal, CONTACT_NOT_MARKED_MSG } from "./ClientesServiciosViews";
-import { markBookingRefCancelled, markBookingRefConfirmed, deleteBookingRef, updateBookingRef, updateAppointmentWithSlotSwap, releaseAppointmentFranjas, addAppointmentHistory, redeemComboSession, restoreComboSession, restoreGiftCard, setAvailabilitySlotLastMinute, setReferralCredit, updateAppointment, removeFreeRange, restoreFreeRange, updateBookingDeposit } from "../../shared/firestoreApi";
+import { markBookingRefCancelled, markBookingRefConfirmed, setBookingRefStatus, deleteBookingRef, updateBookingRef, updateAppointmentWithSlotSwap, releaseAppointmentFranjas, addAppointmentHistory, redeemComboSession, restoreComboSession, restoreGiftCard, setAvailabilitySlotLastMinute, setReferralCredit, updateAppointment, removeFreeRange, restoreFreeRange, updateBookingDeposit } from "../../shared/firestoreApi";
 
 export function AgendaView({
   services, appointments, availability, clients, businessInfo, locations = [], combos = [], giftCards = [],
@@ -39,6 +39,7 @@ export function AgendaView({
     confirmado: { bg: "#EEF2FB", border: "#5B7EC9" },
     completado: { bg: "#F0EDE8", border: "#5A5550" },
     ausente:    { bg: "#FDF5EC", border: "#B08A3E" },
+    liberado:   { bg: "#F3F1EE", border: "#8A8275" },
   };
 
   const apptsForDay = (d) => appointments
@@ -46,7 +47,7 @@ export function AgendaView({
     .sort((a,b) => timeToMinutes(a.start) - timeToMinutes(b.start));
 
   const todayAppts = useMemo(() => appointments
-    .filter(a => a.dateKey === todayKey && a.status !== "cancelado")
+    .filter(a => a.dateKey === todayKey && holdsSlot(a.status))
     .sort((a,b) => timeToMinutes(a.start) - timeToMinutes(b.start)), [appointments, todayKey]);
 
   const tomorrowKey = dateKey(addDays(new Date(), 1));
@@ -72,7 +73,7 @@ export function AgendaView({
   const monthStats = useMemo(() => {
     const now = new Date();
     const ym = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
-    const monthAppts = appointments.filter(a => a.dateKey.startsWith(ym) && a.status !== "cancelado");
+    const monthAppts = appointments.filter(a => a.dateKey.startsWith(ym) && holdsSlot(a.status));
     let completedTotal = 0, upcomingTotal = 0, completedCount = 0, ausentCount = 0;
     monthAppts.forEach(a => {
       const svc = services.find(s => s.id === a.serviceId);
@@ -173,11 +174,23 @@ export function AgendaView({
     if (appt?.paidByGiftCard && appt.giftCardCode && appt.status !== "cancelado") {
       restoreGiftCard(appt.giftCardCode).catch((e) => console.error("[deleteAppt] restoreGiftCard falló:", e));
     }
-    if (appt && appt.status !== "cancelado") releaseAppointmentFranjas(id, apptSlotIds(appt));
+    if (appt && holdsSlot(appt.status)) releaseAppointmentFranjas(id, apptSlotIds(appt));
     onDeleteAppt(id);
     deleteBookingRef(clientPhone, id).catch((e) => console.error("[deleteAppt] deleteBookingRef falló:", e));
   }
   async function setApptStatus(id, status, fromAvailabilityId, clientPhone, appt) {
+    const reactivating = appt && !holdsSlot(appt.status) && holdsSlot(status);
+    if (reactivating) {
+      // Vuelve a ocupar el horario; falla si mientras tanto lo reservó otra persona.
+      try {
+        await updateAppointmentWithSlotSwap(id, [], {
+          dateKey: appt.dateKey, start: appt.start, end: appt.end, serviceId: appt.serviceId || null, status,
+        });
+      } catch (e) {
+        alert(`No se pudo reactivar el turno: ${e.message}`);
+        return;
+      }
+    }
     const updates = { status };
     const client = appt?.clientId ? clients.find(c => c.id === appt.clientId) : null;
     const wasCompleted = appt?.status === "completado";
@@ -223,9 +236,14 @@ export function AgendaView({
           serviceName: svc?.name || "",
         });
       }
+    } else if (status === "liberado") {
+      await releaseAppointmentFranjas(id, apptSlotIds({ fromAvailabilityId, extraAvailabilityIds: appt?.extraAvailabilityIds }));
+      setBookingRefStatus(clientPhone, id, "liberado");
     } else if (status === "confirmado") {
       console.log("[setApptStatus] confirmando turno en phoneIndex:", { id, clientPhone });
       markBookingRefConfirmed(clientPhone, id).catch((e) => console.error("[setApptStatus] markBookingRefConfirmed falló:", e));
+    } else if (reactivating) {
+      setBookingRefStatus(clientPhone, id, status);
     }
   }
   function duplicateAppt(appt) {
@@ -245,7 +263,7 @@ export function AgendaView({
 
   async function saveAppt(data) {
     const duplicate = appointments.find(a =>
-      a.status !== "cancelado" &&
+      holdsSlot(a.status) &&
       a.dateKey === data.dateKey &&
       a.start === data.start &&
       a.id !== (editingAppt?.id)
@@ -308,7 +326,7 @@ export function AgendaView({
       const baseDate = parseDateKeyAsLocal(data.dateKey);
       for (let i = 0; i < weeks; i++) {
         const dKey = i === 0 ? data.dateKey : dateKey(addDays(baseDate, 7 * i));
-        const dup = appointments.find(a => a.status !== "cancelado" && a.dateKey === dKey && a.start === data.start);
+        const dup = appointments.find(a => holdsSlot(a.status) && a.dateKey === dKey && a.start === data.start);
         if (dup) { alert(`Ya existe un turno a las ${data.start} el ${dKey}. Se omitió esa semana.`); continue; }
         try {
           const ref = await onCreateAppt({ status: "confirmado", ...data, dateKey: dKey, ...(clientId ? { clientId } : {}) });

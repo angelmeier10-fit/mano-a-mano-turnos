@@ -27,7 +27,13 @@ export const STATUS = {
   completado: { label: "Completado", color: "#2A2622" },
   cancelado: { label: "Cancelado", color: "#A6483A" },
   ausente: { label: "No vino", color: "#B08A3E" },
+  liberado: { label: "Liberado", color: "#8A8275" },
 };
+
+// Un turno cancelado o liberado (sin seña) deja el horario libre para otra reserva.
+export function holdsSlot(status) {
+  return status !== "cancelado" && status !== "liberado";
+}
 
 export function instagramHandle(value) {
   const path = (value || "").trim().replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "");

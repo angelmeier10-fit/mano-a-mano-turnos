@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   isGiftCardAppt, formatBookedAt, datesUpTo,
   depositApplies, needsDeposit, defaultDepositAmount, fillMessage, DEFAULT_BUSINESS_INFO,
-  historyEventNotice, cancellationsAndNoShows,
+  historyEventNotice, cancellationsAndNoShows, holdsSlot, STATUS,
 } from "../shared/helpers.js";
 
 test("gift card se detecta antes de confirmar (solo giftCardCode)", () => {
@@ -78,4 +78,11 @@ test("al reprogramar, sigue pendiente si no pagó seña", async () => {
   assert.equal(rescheduledStatus({ status: "pendiente", giftCardCode: "X" }), "confirmado");
   assert.equal(rescheduledStatus({ status: "confirmado" }), "confirmado");
   assert.equal(rescheduledStatus({}), "confirmado");
+});
+
+test("liberado y cancelado no ocupan el horario; el resto sí", () => {
+  assert.equal(STATUS.liberado.label, "Liberado");
+  assert.equal(holdsSlot("liberado"), false);
+  assert.equal(holdsSlot("cancelado"), false);
+  for (const s of ["pendiente", "confirmado", "completado", "ausente"]) assert.equal(holdsSlot(s), true);
 });
