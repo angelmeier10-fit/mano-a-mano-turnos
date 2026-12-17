@@ -165,7 +165,7 @@ function BirthdayHeader() {
         ))}
       </Art>
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ fontFamily: "'Fraunces', serif", fontWeight: 700, fontSize: 30, color: "#2A2622" }}>¡Feliz cumple!</div>
+        <div style={{ fontFamily: "'Fraunces', serif", fontWeight: 700, fontSize: 25, color: "#2A2622" }}>¡Feliz cumple!</div>
       </div>
     </>
   );
