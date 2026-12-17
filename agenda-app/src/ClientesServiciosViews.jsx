@@ -975,6 +975,7 @@ export function ServiciosView({ services, onAddService, onUpdateService, onDelet
   const [msgRecordatorio, setMsgRecordatorio] = useState("");
   const [msgConfirmacion, setMsgConfirmacion] = useState("");
   const [msgSena, setMsgSena] = useState("");
+  const [msgPagoGiftCard, setMsgPagoGiftCard] = useState("");
   const [msgSaved, setMsgSaved] = useState(false);
 
   useEffect(() => {
@@ -982,12 +983,13 @@ export function ServiciosView({ services, onAddService, onUpdateService, onDelet
       setMsgRecordatorio(businessInfo.msgRecordatorio || "");
       setMsgConfirmacion(businessInfo.msgConfirmacion || "");
       setMsgSena(businessInfo.msgSena || DEFAULT_BUSINESS_INFO.msgSena);
+      setMsgPagoGiftCard(businessInfo.msgPagoGiftCard || DEFAULT_BUSINESS_INFO.msgPagoGiftCard);
     }
-  }, [businessInfo?.msgRecordatorio, businessInfo?.msgConfirmacion, businessInfo?.msgSena]);
+  }, [businessInfo?.msgRecordatorio, businessInfo?.msgConfirmacion, businessInfo?.msgSena, businessInfo?.msgPagoGiftCard]);
 
   function saveMsgs(e) {
     e.preventDefault();
-    onSaveBusinessInfo({ msgRecordatorio, msgConfirmacion, msgSena });
+    onSaveBusinessInfo({ msgRecordatorio, msgConfirmacion, msgSena, msgPagoGiftCard });
     setMsgSaved(true);
     setTimeout(() => setMsgSaved(false), 2000);
   }
@@ -1266,6 +1268,16 @@ export function ServiciosView({ services, onAddService, onUpdateService, onDelet
               style={{ ...styles.input, height: 72, resize: "vertical", fontFamily: "inherit", fontSize: 13 }}
               value={msgSena}
               onChange={e => setMsgSena(e.target.value)}
+            />
+
+            <label style={{ ...styles.fieldLabel, marginTop: 10 }}>Pedido de pago de gift card</label>
+            <p style={{ fontSize: 12, color: "#8A7E70", margin: "0 0 6px", lineHeight: 1.5 }}>
+              Variables: <code>{"{nombre}"}</code> (quien compra), <code>{"{para}"}</code> (quien la recibe), <code>{"{servicio}"}</code>, <code>{"{monto}"}</code>, <code>{"{datos_pago}"}</code> (tu alias y link de pago)
+            </p>
+            <textarea
+              style={{ ...styles.input, height: 120, resize: "vertical", fontFamily: "inherit", fontSize: 13 }}
+              value={msgPagoGiftCard}
+              onChange={e => setMsgPagoGiftCard(e.target.value)}
             />
 
             <div style={styles.modalActions}>

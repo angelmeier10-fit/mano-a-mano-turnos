@@ -363,7 +363,7 @@ export default function App() {
           />
         )}
         {view === "giftcards" && (
-          <GiftCardsView giftCards={giftCards} businessInfo={businessInfo} />
+          <GiftCardsView giftCards={giftCards} services={services} businessInfo={businessInfo} />
         )}
       </main>
     </div>

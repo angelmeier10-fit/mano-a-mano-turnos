@@ -19,6 +19,7 @@ export const DEFAULT_BUSINESS_INFO = {
   msgRecordatorio: "Hola {nombre}! Te recuerdo tu turno de {servicio} {cuando} a las {hora} hs en {direccion}. ¡Te espero!",
   msgConfirmacion: "Hola {nombre}! Te confirmo tu turno de {servicio} el {fecha} a las {hora} hs en {direccion}. ¡Te espero!",
   msgSena: "Hola {nombre}! Para confirmar tu turno de {servicio} el {fecha} a las {hora} hs te pido una seña. Cuando la transfieras, mandame el comprobante por acá. ¡Gracias!",
+  msgPagoGiftCard: "Hola {nombre}! Para activar la gift card de {servicio} para {para} falta el pago de {monto}.\n{datos_pago}\nCuando lo hagas, mandame el comprobante por acá. ¡Gracias!",
 };
 
 export const STATUS = {
@@ -492,6 +493,20 @@ export function defaultDepositAmount(appt) {
 
 export function fillMessage(template, vars) {
   return Object.entries(vars).reduce((msg, [k, v]) => msg.split(`{${k}}`).join(v ?? ""), template || "");
+}
+
+export function giftCardPaymentMessage(gc, businessInfo, service) {
+  const holder = businessInfo?.transferHolder?.trim();
+  const alias = businessInfo?.transferAlias?.trim();
+  const link = servicePaymentLink(service, gc.servicePrice);
+  const paymentData = [
+    ...(alias ? ["Podés transferir a:", holder, `Alias / CVU: ${alias}`] : []),
+    link && `${alias ? "O pagar" : "Podés pagar"} acá: ${link}`,
+  ].filter(Boolean).join("\n");
+  const template = businessInfo?.msgPagoGiftCard || DEFAULT_BUSINESS_INFO.msgPagoGiftCard;
+  return fillMessage(paymentData ? template : template.replace(/\{datos_pago\}\n?/g, ""), {
+    nombre: gc.buyerName, servicio: gc.serviceName, para: gc.toName, monto: formatPrice(gc.servicePrice), datos_pago: paymentData,
+  });
 }
 
 // ── Cancelaciones y reprogramaciones del cliente ──

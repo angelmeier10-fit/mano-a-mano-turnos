@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Check, Gift, Search } from "lucide-react";
 
 import { activateGiftCard, deactivateGiftCard, deleteGiftCard, getGiftCard, reservasUrl } from "../../shared/firestoreApi";
-import { formatPrice, formatDateLong } from "../../shared/helpers";
+import { formatPrice, formatDateLong, formatPhoneForWhatsapp, giftCardPaymentMessage } from "../../shared/helpers";
 import styles from "../../shared/styles";
 
 const STATUS_LABEL = {
@@ -11,7 +11,7 @@ const STATUS_LABEL = {
   used: "Utilizada",
 };
 
-export default function GiftCardsView({ giftCards, businessInfo }) {
+export default function GiftCardsView({ giftCards, services, businessInfo }) {
   const [confirming, setConfirming] = useState(null);
   const [codeInput, setCodeInput] = useState("");
   const [codeSearch, setCodeSearch] = useState(null); // { loading, result, error }
@@ -92,6 +92,8 @@ export default function GiftCardsView({ giftCards, businessInfo }) {
           ? { ...styles.giftCardStatusBadge, background: "#FDF0EE", color: "#A6483A" }
           : { ...styles.giftCardStatusBadge, ...styles.giftCardBadgeActive };
 
+    const buyerWaPhone = gc.status === "pending" ? formatPhoneForWhatsapp(gc.buyerPhone) : null;
+
     return (
       <div style={styles.giftCardRow}>
         <div style={styles.giftCardRowHeader}>
@@ -150,6 +152,16 @@ export default function GiftCardsView({ giftCards, businessInfo }) {
         <div style={{ marginTop: 8, fontSize: 11, color: "#B5A98F", letterSpacing: "0.06em" }}>
           Código: {gc.code}
         </div>
+        {buyerWaPhone && (
+          <a
+            href={`https://wa.me/${buyerWaPhone}?text=${encodeURIComponent(giftCardPaymentMessage(gc, businessInfo, services.find(s => s.id === gc.serviceId)))}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ ...styles.giftCardConfirmBtn, display: "block", textAlign: "center", marginTop: 8, background: "#B5654A", textDecoration: "none" }}
+          >
+            Pedir pago por WhatsApp
+          </a>
+        )}
         <button
           style={{ ...styles.giftCardConfirmBtn, background: "#25D366", color: "#fff", borderColor: "#25D366", marginTop: 8, width: "100%", justifyContent: "center" }}
           onClick={() => {
@@ -158,7 +170,7 @@ export default function GiftCardsView({ giftCards, businessInfo }) {
             window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
           }}
         >
-          Enviar por WhatsApp
+          {gc.status === "pending" ? `Enviar a ${gc.toName} por WhatsApp` : "Enviar por WhatsApp"}
         </button>
       </div>
     );
